@@ -1,0 +1,4 @@
+create table if not exists products(id serial primary key,name text not null,category text not null default '',description text not null default '',price int not null default 0,old_price int,badge text not null default '',active boolean not null default true,sold int not null default 0,created_at timestamptz not null default now());
+create table if not exists variants(id serial primary key,product_id int not null references products(id) on delete cascade,color text not null,hex text not null default '#999999',image text not null default '',sizes jsonb not null default '{}'::jsonb);
+create table if not exists orders(id serial primary key,name text not null,phone text not null,city text not null default '',address text not null default '',items jsonb not null,total int not null,status text not null default 'new',created_at timestamptz not null default now());
+create table if not exists settings(key text primary key,value text not null default '');
