@@ -14,8 +14,8 @@ try{
 if(a==='products')return res.json(await sql.query(`select p.id,p.name,p.category,p.description,p.price,p.old_price,p.badge,${VQ} variants from products p left join variants v on v.product_id=p.id where p.active group by p.id order by p.id desc`));
 if(a==='settings'){const r=await sql`select key,value from settings`;return res.json(Object.fromEntries(r.map(x=>[x.key,x.value])))}
 if(a==='order'&&req.method==='POST'){
-const name=T(b.name,80),phone=T(b.phone,20),city=T(b.city,60),address=T(b.address,200);
-if(name.length<2||!/^[0-9+\s]{8,16}$/.test(phone)||!address)return fail(400,'يرجى تعبئة الاسم ورقم الهاتف والعنوان بشكل صحيح');
+const name=T(b.name,80),phone=T(b.phone,20),wilaya=T(b.wilaya,60),commune=T(b.commune,80),city=[wilaya,commune].filter(Boolean).join(' - '),address=T(b.address,200);
+if(name.length<2||!/^[0-9+\s]{8,16}$/.test(phone)||wilaya.length<2||commune.length<2)return fail(400,'يرجى تعبئة الاسم ورقم الهاتف والولاية والبلدية بشكل صحيح');
 const items=[];let total=0;
 for(const r of(Array.isArray(b.items)?b.items:[]).slice(0,10)){const qty=N(r.qty),size=T(r.size,10);
 const[x]=await sql`select p.id pid,p.name,p.price,v.id vid,v.color,v.sizes from variants v join products p on p.id=v.product_id where v.id=${+r.vid||0} and p.active`;
@@ -37,14 +37,15 @@ if(a==='orders')return res.json(await sql`select * from orders order by id desc 
 if(a==='stats'){const[s]=await sql`select (count(*) filter(where status<>'cancelled'))::int orders,(count(*) filter(where status='new'))::int fresh,coalesce(sum(total) filter(where status<>'cancelled'),0)::int revenue from orders`;const[q]=await sql`select coalesce(sum(sold),0)::int pieces from products`;return res.json({...s,...q})}
 if(a==='sign'){const{CLOUDINARY_CLOUD_NAME:c,CLOUDINARY_API_KEY:k,CLOUDINARY_API_SECRET:s}=process.env;if(!c||!k||!s)return fail(501,'Cloudinary غير مُعدّ بعد');const t=Math.floor(Date.now()/1e3),f='alkaram';return res.json({cloud:c,key:k,timestamp:t,folder:f,signature:crypto.createHash('sha1').update(`folder=${f}&timestamp=${t}${s}`).digest('hex')})}
 if(a==='save_product'){
-const p={name:T(b.name,120),category:T(b.category,60),description:T(b.description,1000),price:N(b.price),old:N(b.old_price)||null,badge:T(b.badge,30),active:b.active!==false};
+const p={name:T(b.name,120),category:T(b.category,60),description:T(b.description,1000),price:N(b.price),old:N(b.old_price)||null,badge:T(b.badge,120),active:b.active!==false};
 if(!p.name)return fail(400,'اسم المنتج مطلوب');
 let id=+b.id||0;
 if(id)await sql`update products set name=${p.name},category=${p.category},description=${p.description},price=${p.price},old_price=${p.old},badge=${p.badge},active=${p.active} where id=${id}`;
 else{const[r]=await sql`insert into products(name,category,description,price,old_price,badge,active) values(${p.name},${p.category},${p.description},${p.price},${p.old},${p.badge},${p.active}) returning id`;id=r.id}
-await sql`delete from variants where product_id=${id}`;
-for(const v of(Array.isArray(b.variants)?b.variants:[]).slice(0,20)){const sz={};for(const[k,n]of Object.entries(v.sizes||{}).slice(0,24))sz[T(k,6)]=N(n);
-await sql`insert into variants(product_id,color,hex,image,sizes) values(${id},${T(v.color,40)},${T(v.hex,9)},${T(v.image,400)},${JSON.stringify(sz)}::jsonb)`}
+const seen=new Set(),qs=[sql`select pg_advisory_xact_lock(${id})`,sql`delete from variants where product_id=${id}`];
+for(const v of(Array.isArray(b.variants)?b.variants:[]).slice(0,20)){const c=T(v.color,40);if(!c||seen.has(c))continue;seen.add(c);const sz={};for(const[k,n]of Object.entries(v.sizes||{}).slice(0,30))sz[T(k,6)]=N(n);
+qs.push(sql`insert into variants(product_id,color,hex,image,sizes) values(${id},${c},${T(v.hex,9)},${T(v.image,400)},${JSON.stringify(sz)}::jsonb)`)}
+await sql.transaction(qs);
 return res.json({id})}
 if(a==='del_product'){await sql`delete from products where id=${+b.id||0}`;return res.json({ok:1})}
 if(a==='order_status'){const[o]=await sql`select status,items from orders where id=${+b.id||0}`;if(!o||!['new','confirmed','shipped','delivered','cancelled'].includes(b.status))return fail(400,'طلب غير صحيح');
